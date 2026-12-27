@@ -1,0 +1,4 @@
+# Desktop notifications for completed turns, failures and pending approvals.
+- insert:
+    - id: dsh-desktop-notifications
+      name: '@cesarabc/dsh-desktop-notifications'
