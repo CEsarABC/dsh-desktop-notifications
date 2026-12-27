@@ -219,6 +219,43 @@ test('notifyForSessionEvent runs the configured notifier without message content
   assert.ok(captured.args.includes('My workspace'))
 })
 
+test('approval notifications carry no tool, reason, or prompt text', () => {
+  let captured
+  const request = {
+    agent: { id: 'session-1', session: SESSION },
+    toolName: 'bash',
+    reason: 'run rm -rf with secret token=supersecret',
+    signal: { aborted: false },
+  }
+  const ok = plugin.notifyForApprovalRequest(
+    fakeContext(),
+    request,
+    { notifier: 'fake-notify', suppressWhileDesktopOpen: false },
+    (command, args, options) => {
+      captured = { command, args, options }
+      return { on() {}, unref() {} }
+    },
+  )
+  assert.equal(ok, true)
+  assert.equal(captured.command, 'fake-notify')
+  assert.ok(captured.args.includes('Approval needed'))
+  assert.ok(captured.args.includes('My workspace'))
+  assert.ok(!captured.args.some((arg) => arg.includes('bash')))
+  assert.ok(!captured.args.some((arg) => arg.includes('supersecret')))
+  assert.ok(!captured.args.some((arg) => arg.includes('rm -rf')))
+  assert.equal(
+    plugin.notifyForApprovalRequest(
+      fakeContext(),
+      { ...request, signal: { aborted: true } },
+      { notifyOnApproval: true },
+      () => {
+        throw new Error('must not spawn for an aborted approval')
+      },
+    ),
+    false,
+  )
+})
+
 test('apply registers both listeners and always continues an approval waterfall', async () => {
   const listeners = new Map()
   const ctx = {
