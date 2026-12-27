@@ -8,7 +8,7 @@
  * text or token.
  */
 import { spawn } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import z from '@deepseek-ai/schemastery'
@@ -183,17 +183,10 @@ export function isDshShellCmdline(cmdline) {
   return value.includes('dsh_desktop') || value.includes('dsh-desktop')
 }
 
-/**
- * Whether the desktop shell's window is currently mapped.
- *
- * The desktop app writes its PID while its window is visible and removes it
- * when the window hides to the tray or closes.  A stale marker whose PID is
- * dead, or whose /proc entry is not the desktop shell, is ignored.
- */
-export function desktopShellOpen(options = {}) {
+function liveDesktopProcess(markerName, options = {}) {
   const env = options.env ?? process.env
   const presencePath =
-    options.presencePath ?? join(runtimeDir(env), 'shell.pid')
+    options.presencePath ?? join(runtimeDir(env), markerName)
   const readFile =
     options.readFile ?? ((path) => readFileSync(path, 'utf8'))
   let contents
@@ -225,6 +218,50 @@ export function desktopShellOpen(options = {}) {
       }
     })
   return isDshShellCmdline(readCmdline(pid))
+}
+
+/**
+ * Whether the desktop shell's window is currently mapped.
+ *
+ * The desktop app writes its PID while its window is visible and removes it
+ * when the window hides to the tray or closes.  A stale marker whose PID is
+ * dead, or whose /proc entry is not the desktop shell, is ignored.
+ */
+export function desktopShellOpen(options = {}) {
+  return liveDesktopProcess('shell.pid', options)
+}
+
+/**
+ * Whether the desktop app process is running, even with its window hidden.
+ *
+ * The app writes ``app.pid`` for its whole lifetime.  The plugin uses this
+ * only to decide whether there is a tray icon that should show attention.
+ */
+export function desktopAppRunning(options = {}) {
+  return liveDesktopProcess('app.pid', options)
+}
+
+export function attentionPath(env = process.env) {
+  return join(runtimeDir(env), 'attention')
+}
+
+/**
+ * Ask a running desktop shell to show its attention tray icon.
+ *
+ * The marker is a content-free flag; the app clears it when its window becomes
+ * visible.  It is only written while the desktop app process is alive, so no
+ * stale flag is left for a future start after the app was closed.
+ */
+export function markTrayAttention(options = {}) {
+  const env = options.env ?? process.env
+  if (!desktopAppRunning({ ...options, env })) return false
+  try {
+    mkdirSync(runtimeDir(env), { recursive: true, mode: 0o700 })
+    writeFileSync(attentionPath(env), `${Date.now()}\n`, { mode: 0o600 })
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function notificationArgs(notification, config = {}) {
@@ -277,7 +314,7 @@ export function notifyForSessionEvent(
   if (!shouldNotifyForSession(session, settings)) return false
   if (settings.suppressWhileDesktopOpen && desktopShellOpen()) return false
   const body = sessionDisplayName(session, ctx, settings) || APP_NAME
-  return runNotifier(
+  const sent = runNotifier(
     {
       title: description.title,
       body,
@@ -287,6 +324,8 @@ export function notifyForSessionEvent(
     settings,
     spawnImpl,
   )
+  if (sent) markTrayAttention()
+  return sent
 }
 
 export function notifyForApprovalRequest(
@@ -313,7 +352,7 @@ export function notifyForApprovalRequest(
   if (session && !shouldNotifyForSession(session, settings)) return false
   if (settings.suppressWhileDesktopOpen && desktopShellOpen()) return false
   const body = sessionDisplayName(session, ctx, settings) || APP_NAME
-  return runNotifier(
+  const sent = runNotifier(
     {
       title: description.title,
       body,
@@ -323,6 +362,8 @@ export function notifyForApprovalRequest(
     settings,
     spawnImpl,
   )
+  if (sent) markTrayAttention()
+  return sent
 }
 
 export function apply(ctx, config = {}) {

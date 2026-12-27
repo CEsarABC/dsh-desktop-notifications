@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Desktop notifications",
-    "description": "Sends a desktop notification for completed turns, failures and pending approvals while the DeepSeek Harness desktop window is hidden or closed. Shows only an event label and the session or workspace name, never message text or tokens."
+    "description": "Sends a desktop notification for completed turns, failures and pending approvals while the DeepSeek Harness desktop window is hidden or closed. Shows only an event label and the session or workspace name, never message text or tokens. If the desktop app is running, its tray icon switches to an attention badge until you open the window."
   }
 }

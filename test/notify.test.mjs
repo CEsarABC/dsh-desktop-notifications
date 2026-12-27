@@ -1,11 +1,24 @@
 import assert from 'node:assert/strict'
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import test from 'node:test'
+import test, { after } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 
 import * as plugin from '../index.js'
+
+const TEST_RUNTIME = mkdtempSync(join(tmpdir(), 'dsh-notifications-runtime-'))
+process.env.DSH_DESKTOP_RUNTIME_DIR = TEST_RUNTIME
+after(() => rmSync(TEST_RUNTIME, { recursive: true, force: true }))
 
 const SESSION = {
   id: 'session-1',
@@ -190,6 +203,102 @@ test('desktopShellOpen validates the marker PID and the DSH shell command line',
     rmSync(marker)
     assert.equal(plugin.desktopShellOpen(base), false)
   } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('desktopAppRunning validates the separate app.pid marker', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-notifications-app-'))
+  try {
+    const marker = join(dir, 'app.pid')
+    writeFileSync(marker, '4321\n')
+    const base = {
+      env: { DSH_DESKTOP_RUNTIME_DIR: dir },
+      isAlive: () => true,
+      readCmdline: () => 'python3\u0000-m\u0000dsh_desktop\u0000',
+    }
+    assert.equal(plugin.desktopAppRunning(base), true)
+    assert.equal(plugin.desktopAppRunning({ ...base, isAlive: () => false }), false)
+    assert.equal(
+      plugin.desktopAppRunning({ ...base, readCmdline: () => 'node\u0000other\u0000' }),
+      false,
+    )
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('markTrayAttention writes a private marker only for a live desktop app', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-notifications-attention-'))
+  try {
+    const marker = join(dir, 'app.pid')
+    writeFileSync(marker, '4321\n')
+    const base = {
+      env: { DSH_DESKTOP_RUNTIME_DIR: dir },
+      isAlive: () => true,
+      readCmdline: () => 'python3\u0000-m\u0000dsh_desktop\u0000',
+    }
+    assert.equal(plugin.markTrayAttention(base), true)
+    const attention = join(dir, 'attention')
+    assert.equal(existsSync(attention), true)
+    assert.match(readFileSync(attention, 'utf8'), /^\d+\n$/)
+    assert.equal(statSync(attention).mode & 0o777, 0o600)
+    rmSync(attention)
+    assert.equal(
+      plugin.markTrayAttention({ ...base, isAlive: () => false }),
+      false,
+    )
+    assert.equal(existsSync(attention), false)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('notifications mark tray attention while the desktop app is running', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-notifications-notify-attention-'))
+  const oldRuntime = process.env.DSH_DESKTOP_RUNTIME_DIR
+  const child = spawn(
+    process.execPath,
+    ['-e', 'setTimeout(() => {}, 30000)', 'dsh_desktop'],
+    { stdio: 'ignore' },
+  )
+  try {
+    await new Promise((resolve) => child.once('spawn', resolve))
+    await delay(50)
+    process.env.DSH_DESKTOP_RUNTIME_DIR = dir
+    writeFileSync(join(dir, 'app.pid'), `${child.pid}\n`)
+    const descriptor = {
+      type: 'turn/end',
+      data: { reason: { kind: 'completed' } },
+    }
+    const fakeSpawn = () => ({ on() {}, unref() {} })
+    assert.equal(
+      plugin.notifyForSessionEvent(
+        fakeContext(),
+        SESSION,
+        descriptor,
+        { notifier: 'fake-notify', suppressWhileDesktopOpen: false },
+        fakeSpawn,
+      ),
+      true,
+    )
+    assert.equal(existsSync(join(dir, 'attention')), true)
+    rmSync(join(dir, 'attention'))
+    rmSync(join(dir, 'app.pid'))
+    plugin.notifyForSessionEvent(
+      fakeContext(),
+      SESSION,
+      descriptor,
+      { notifier: 'fake-notify', suppressWhileDesktopOpen: false },
+      fakeSpawn,
+    )
+    assert.equal(existsSync(join(dir, 'attention')), false)
+  } finally {
+    const exited = new Promise((resolve) => child.once('exit', resolve))
+    child.kill('SIGTERM')
+    await exited
+    if (oldRuntime === undefined) delete process.env.DSH_DESKTOP_RUNTIME_DIR
+    else process.env.DSH_DESKTOP_RUNTIME_DIR = oldRuntime
     rmSync(dir, { recursive: true, force: true })
   }
 })

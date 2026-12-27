@@ -13,6 +13,10 @@ It works with a background DSH Host alone, so notifications keep arriving when
 the DeepSeek Harness Desktop window is closed. It needs the DSH plugin system
 of `0.3.0-rc.4` or a compatible later release.
 
+When the desktop app is running, the plugin also lights the tray icon with an
+attention badge after a notification and keeps it lit until the window is
+opened. That behaviour is described under [Tray attention](#tray-attention).
+
 ## Install
 
 ### From the curated desktop index (recommended)
@@ -99,6 +103,20 @@ plugin checks that marker, including that the PID is alive and is a
 shell is the single notifier. A window hidden in the tray or closed releases
 the marker, so background notifications resume.
 
+## Tray attention
+
+The desktop app also writes a private `app.pid` marker while its window exists,
+including while the window is hidden in the tray. After the plugin sends a
+notification, it writes a content-free `attention` marker in the same private
+runtime directory, but only if that app process is alive. The desktop app
+watches for the marker, switches its tray icon to the badged version, and
+removes the marker when the window becomes visible.
+
+If the desktop app is fully closed, only the background DSH Host is running;
+there is no tray icon to light, so the plugin sends the normal notification
+without an attention marker. The marker itself stores only a timestamp and
+never notification text.
+
 ## Requirements
 
 - Linux with a notification daemon on the session D-Bus (KDE Plasma, GNOME,
@@ -121,8 +139,9 @@ npm test
 ```
 
 The Node tests cover event-to-notification mapping, opt-outs, subagent
-filtering, name resolution, redaction, shell-presence suppression, approval
-waterfall continuation and a real notifier child process.
+filtering, name resolution, redaction, shell-presence suppression, app-presence
+and attention markers, approval waterfall continuation and a real notifier
+child process.
 
 ## Limitations
 

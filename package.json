@@ -1,7 +1,7 @@
 {
   "name": "@cesarabc/dsh-desktop-notifications",
-  "version": "0.1.0",
-  "description": "Desktop notifications for DeepSeek Harness sessions when the desktop window is hidden or closed.",
+  "version": "0.1.1",
+  "description": "Desktop notifications for DeepSeek Harness sessions when the desktop window is hidden or closed, with tray attention.",
   "icon": "./icon.svg",
   "homepage": "https://github.com/CEsarABC/dsh-desktop-notifications#readme",
   "repository": {
